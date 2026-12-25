@@ -39,11 +39,14 @@
     .card h2 { font-size: 1.05rem; color: #111827; margin-bottom: 0.25rem; }
     .sub { font-size: 0.82rem; color: #6b7280; margin-bottom: 0.85rem; line-height: 1.4; }
 
-    .canvas-wrap {
-      width: 100%; height: 420px; border: 1px solid #d1d5db;
-      border-radius: 10px; overflow: hidden; background: #fff; position: relative;
+    svg.plot-svg {
+      width: 100%; height: auto; display: block; background: #fff;
+      border: 1px solid #d1d5db; border-radius: 10px; cursor: crosshair;
     }
-    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    svg.tree-svg {
+      width: 100%; height: auto; display: block; background: #fafafa;
+      border: 1px solid #e5e7eb; border-radius: 10px;
+    }
 
     /* Controls */
     .control-section { margin-bottom: 1rem; padding-bottom: 0.9rem; border-bottom: 1px solid #f3f4f6; }
@@ -93,9 +96,6 @@
     .metric-card.highlight .metric-val { color: #15803d; }
     .metric-sub { font-size: 0.72rem; color: #6b7280; margin-top: 0.1rem; }
 
-    /* Mini Tree SVG */
-    svg.tree-svg { width: 100%; height: 195px; display: block; background: #fafafa; border: 1px solid #e5e7eb; border-radius: 10px; }
-
     /* Theory Tab */
     .theory-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
     @media (max-width: 760px) { .theory-grid { grid-template-columns: 1fr; } }
@@ -132,12 +132,10 @@
           <div class="card">
             <h2>Bidang Data &amp; Garis Pembagi (Split)</h2>
             <p class="sub">
-              💡 <strong>Geser garis hijau</strong> menggunakan slider di kanan atau langsung di grafik. 
-              Klik area kosong untuk menambah titik data baru sesuai warna yang dipilih.
+              Geser <strong>slider Threshold</strong> di sebelah kanan untuk menggerakkan garis hijau. 
+              Klik area grafik untuk menambah titik data baru sesuai warna yang dipilih.
             </p>
-            <div class="canvas-wrap" id="canvasWrap">
-              <canvas id="dtCanvas" width="680" height="420"></canvas>
-            </div>
+            <svg id="dtSvg" class="plot-svg" viewBox="0 0 680 420"></svg>
           </div>
 
           <div class="card">
@@ -171,7 +169,7 @@
             </div>
             <input type="range" id="threshSlider" min="0.2" max="9.8" step="0.05" value="5.0" />
             <div style="margin-top:0.65rem;">
-              <button class="primary" id="bestSplitBtn">★ Cari Split Terbaik Otomatis</button>
+              <button class="primary" id="bestSplitBtn">Cari Split Terbaik Otomatis</button>
             </div>
           </div>
 
@@ -244,4 +242,355 @@
             Entropy = − Σ pᵢ · log₂(pᵢ)
           </div>
           <p>
-            <strong>Information
+            <strong>Information Gain</strong> adalah besarnya penurunan Entropy setelah node dipecah menjadi dua cabang:
+          </p>
+          <div class="formula-box">
+            Gain = Impurity_Parent − (w_L · Imp_L + w_R · Imp_R)
+          </div>
+        </div>
+
+        <div class="theory-card">
+          <h3>Bagaimana Decision Tree Memilih Split Terbaik?</h3>
+          <ol>
+            <li>Pohon menguji semua fitur (dalam simulasi ini: <strong>Sumbu X</strong> dan <strong>Sumbu Y</strong>).</li>
+            <li>Pada setiap fitur, algoritma mencoba berbagai nilai <strong>threshold</strong> di antara titik-titik data.</li>
+            <li>Untuk setiap kandidat split, dihitung nilai <strong>Weighted Impurity</strong> dari kedua cabang dan selisihnya (<strong>Gain</strong>).</li>
+            <li>Threshold dengan <strong>Gain tertinggi</strong> (atau Weighted Impurity terendah) dipilih sebagai garis pemisah.</li>
+          </ol>
+        </div>
+
+        <div class="theory-card">
+          <h3>Perbandingan Gini vs Entropy</h3>
+          <ul>
+            <li><strong>Kecepatan Komputasi:</strong> Gini sedikit lebih cepat karena tidak menghitung fungsi logaritma (<code>log₂</code>).</li>
+            <li><strong>Hasil Split:</strong> Pada praktiknya, Gini dan Entropy sangat sering memilih garis pemisah terbaik yang sama atau hampir identik.</li>
+            <li><strong>Default Library:</strong> <code>DecisionTreeClassifier</code> di scikit-learn menggunakan <strong>Gini</strong> secara default.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- Tabs ---
+    document.querySelectorAll(".tab-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        document.querySelectorAll(".tab-btn").forEach(function (b) { b.classList.remove("active"); });
+        document.querySelectorAll(".tab-content").forEach(function (c) { c.classList.remove("active"); });
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    const W = 680, H = 420, PAD = 42;
+    const dtSvg = document.getElementById("dtSvg");
+    const treeSvg = document.getElementById("treeSvg");
+
+    const PRESETS = [
+      {
+        name: "2 Kelompok Terpisah",
+        points: [
+          { x: 1.8, y: 2.5, c: 0 }, { x: 2.6, y: 4.1, c: 0 }, { x: 3.1, y: 6.2, c: 0 },
+          { x: 2.2, y: 7.4, c: 0 }, { x: 3.8, y: 3.3, c: 0 }, { x: 4.1, y: 5.5, c: 0 },
+          { x: 1.4, y: 5.0, c: 0 }, { x: 4.5, y: 7.9, c: 0 },
+          { x: 6.2, y: 2.8, c: 1 }, { x: 7.4, y: 4.5, c: 1 }, { x: 8.1, y: 6.8, c: 1 },
+          { x: 6.9, y: 7.7, c: 1 }, { x: 8.6, y: 3.2, c: 1 }, { x: 5.9, y: 5.2, c: 1 },
+          { x: 7.2, y: 1.9, c: 1 }, { x: 8.8, y: 5.6, c: 1 }
+        ]
+      },
+      {
+        name: "Pemisah Horizontal",
+        points: [
+          { x: 1.5, y: 7.2, c: 0 }, { x: 3.1, y: 8.1, c: 0 }, { x: 4.8, y: 6.8, c: 0 },
+          { x: 6.4, y: 7.9, c: 0 }, { x: 8.2, y: 6.6, c: 0 }, { x: 2.6, y: 6.4, c: 0 },
+          { x: 7.5, y: 8.4, c: 0 }, { x: 5.2, y: 7.5, c: 0 },
+          { x: 1.8, y: 2.5, c: 1 }, { x: 3.4, y: 3.8, c: 1 }, { x: 4.9, y: 2.1, c: 1 },
+          { x: 6.7, y: 4.0, c: 1 }, { x: 8.5, y: 2.9, c: 1 }, { x: 2.9, y: 4.4, c: 1 },
+          { x: 7.8, y: 1.8, c: 1 }, { x: 5.5, y: 3.5, c: 1 }
+        ]
+      },
+      {
+        name: "Data Berbaur",
+        points: [
+          { x: 1.6, y: 2.4, c: 0 }, { x: 2.9, y: 3.6, c: 0 }, { x: 4.2, y: 5.1, c: 0 },
+          { x: 5.8, y: 2.2, c: 0 }, { x: 6.7, y: 6.5, c: 0 }, { x: 3.3, y: 7.8, c: 0 },
+          { x: 4.8, y: 3.9, c: 0 }, { x: 2.1, y: 6.0, c: 0 },
+          { x: 3.7, y: 2.8, c: 1 }, { x: 5.4, y: 4.8, c: 1 }, { x: 6.9, y: 3.4, c: 1 },
+          { x: 7.9, y: 7.1, c: 1 }, { x: 8.4, y: 5.0, c: 1 }, { x: 5.1, y: 7.9, c: 1 },
+          { x: 7.2, y: 8.2, c: 1 }, { x: 6.2, y: 5.9, c: 1 }
+        ]
+      },
+      { name: "Acak (18 titik)", random: true }
+    ];
+
+    let presetIdx = 0;
+    let points = JSON.parse(JSON.stringify(PRESETS[0].points));
+    let criterion = "gini";
+    let axis = "x";
+    let threshold = 5.0;
+    let addClass = 0;
+
+    const threshSlider = document.getElementById("threshSlider");
+    const threshLabel = document.getElementById("threshLabel");
+    const threshValue = document.getElementById("threshValue");
+
+    function sx(x) { return PAD + (x / 10) * (W - 2 * PAD); }
+    function sy(y) { return H - PAD - (y / 10) * (H - 2 * PAD); }
+
+    function calcImpurity(pts) {
+      if (pts.length === 0) return 0;
+      let red = 0, blue = 0;
+      pts.forEach(function (p) { if (p.c === 0) red++; else blue++; });
+      const p0 = red / pts.length;
+      const p1 = blue / pts.length;
+      if (criterion === "gini") {
+        return 1 - (p0 * p0 + p1 * p1);
+      } else {
+        let ent = 0;
+        if (p0 > 0) ent -= p0 * Math.log2(p0);
+        if (p1 > 0) ent -= p1 * Math.log2(p1);
+        return ent;
+      }
+    }
+
+    function countClasses(pts) {
+      let r = 0, b = 0;
+      pts.forEach(function (p) { if (p.c === 0) r++; else b++; });
+      return { r: r, b: b };
+    }
+
+    function evaluateSplit(ax, thr) {
+      const left = [], right = [];
+      points.forEach(function (p) {
+        const v = ax === "x" ? p.x : p.y;
+        if (v <= thr) left.push(p);
+        else right.push(p);
+      });
+      const impP = calcImpurity(points);
+      const impL = calcImpurity(left);
+      const impR = calcImpurity(right);
+      const n = points.length || 1;
+      const weighted = (left.length / n) * impL + (right.length / n) * impR;
+      const gain = Math.max(0, impP - weighted);
+      return { left: left, right: right, impP: impP, impL: impL, impR: impR, weighted: weighted, gain: gain };
+    }
+
+    function renderTree(res) {
+      const cP = countClasses(points);
+      const cL = countClasses(res.left);
+      const cR = countClasses(res.right);
+      const metricName = criterion === "gini" ? "Gini" : "Entropy";
+      const condText = axis === "x" ? ("X ≤ " + threshold.toFixed(2)) : ("Y ≤ " + threshold.toFixed(2));
+      const leftLabel = axis === "x" ? "Kiri" : "Bawah";
+      const rightLabel = axis === "x" ? "Kanan" : "Atas";
+
+      const leftFill = cL.r >= cL.b ? "#fef2f2" : "#eff6ff";
+      const leftStroke = cL.r >= cL.b ? "#ef4444" : "#3b82f6";
+      const rightFill = cR.r >= cR.b ? "#fef2f2" : "#eff6ff";
+      const rightStroke = cR.r >= cR.b ? "#ef4444" : "#3b82f6";
+
+      treeSvg.innerHTML =
+        `<line x1="340" y1="74" x2="170" y2="122" stroke="#16a34a" stroke-width="2.5"/>` +
+        `<line x1="340" y1="74" x2="510" y2="122" stroke="#9ca3af" stroke-width="2.5"/>` +
+        `<text x="235" y="92" font-size="11" font-weight="700" fill="#15803d" text-anchor="middle">Ya (${leftLabel})</text>` +
+        `<text x="445" y="92" font-size="11" font-weight="700" fill="#4b5563" text-anchor="middle">Tidak (${rightLabel})</text>` +
+
+        `<rect x="230" y="14" width="220" height="60" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="2"/>` +
+        `<text x="340" y="34" font-size="12" font-weight="700" fill="#0f172a" text-anchor="middle">Node Induk: ${condText}</text>` +
+        `<text x="340" y="51" font-size="11" fill="#475569" text-anchor="middle">${metricName} = ${res.impP.toFixed(3)} • Gain = ${res.gain.toFixed(3)}</text>` +
+        `<text x="340" y="66" font-size="10.5" fill="#64748b" text-anchor="middle">${cP.r} Merah, ${cP.b} Biru (n=${points.length})</text>` +
+
+        `<rect x="75" y="122" width="190" height="58" rx="10" fill="${res.left.length ? leftFill : '#f9fafb'}" stroke="${res.left.length ? leftStroke : '#d1d5db'}" stroke-width="2"/>` +
+        `<text x="170" y="142" font-size="12" font-weight="700" fill="#111827" text-anchor="middle">${leftLabel}</text>` +
+        `<text x="170" y="158" font-size="11" fill="#374151" text-anchor="middle">${metricName} = ${res.impL.toFixed(3)}</text>` +
+        `<text x="170" y="173" font-size="10.5" fill="#6b7280" text-anchor="middle">${cL.r} Merah, ${cL.b} Biru (n=${res.left.length})</text>` +
+
+        `<rect x="415" y="122" width="190" height="58" rx="10" fill="${res.right.length ? rightFill : '#f9fafb'}" stroke="${res.right.length ? rightStroke : '#d1d5db'}" stroke-width="2"/>` +
+        `<text x="510" y="142" font-size="12" font-weight="700" fill="#111827" text-anchor="middle">${rightLabel}</text>` +
+        `<text x="510" y="158" font-size="11" fill="#374151" text-anchor="middle">${metricName} = ${res.impR.toFixed(3)}</text>` +
+        `<text x="510" y="173" font-size="10.5" fill="#6b7280" text-anchor="middle">${cR.r} Merah, ${cR.b} Biru (n=${res.right.length})</text>`;
+    }
+
+    function render() {
+      const res = evaluateSplit(axis, threshold);
+      const cP = countClasses(points);
+      const cL = countClasses(res.left);
+      const cR = countClasses(res.right);
+
+      const leftCol = cL.r >= cL.b ? "rgba(239, 68, 68, 0.10)" : "rgba(59, 130, 246, 0.10)";
+      const rightCol = cR.r >= cR.b ? "rgba(239, 68, 68, 0.10)" : "rgba(59, 130, 246, 0.10)";
+
+      let svg = "";
+
+      // Tinted split regions
+      if (axis === "x") {
+        const tx = sx(threshold);
+        if (res.left.length > 0) {
+          svg += `<rect x="${PAD}" y="${PAD}" width="${Math.max(0, tx - PAD)}" height="${H - 2 * PAD}" fill="${leftCol}" />`;
+        }
+        if (res.right.length > 0) {
+          svg += `<rect x="${tx}" y="${PAD}" width="${Math.max(0, W - PAD - tx)}" height="${H - 2 * PAD}" fill="${rightCol}" />`;
+        }
+      } else {
+        const ty = sy(threshold);
+        if (res.left.length > 0) {
+          svg += `<rect x="${PAD}" y="${ty}" width="${W - 2 * PAD}" height="${Math.max(0, H - PAD - ty)}" fill="${leftCol}" />`;
+        }
+        if (res.right.length > 0) {
+          svg += `<rect x="${PAD}" y="${PAD}" width="${W - 2 * PAD}" height="${Math.max(0, ty - PAD)}" fill="${rightCol}" />`;
+        }
+      }
+
+      // Grid lines & ticks
+      for (let i = 0; i <= 10; i += 2) {
+        svg += `<line x1="${sx(i)}" y1="${PAD}" x2="${sx(i)}" y2="${H - PAD}" stroke="#e5e7eb" stroke-width="1"/>`;
+        svg += `<line x1="${PAD}" y1="${sy(i)}" x2="${W - PAD}" y2="${sy(i)}" stroke="#e5e7eb" stroke-width="1"/>`;
+        svg += `<text x="${sx(i)}" y="${H - PAD + 18}" font-size="11" fill="#6b7280" text-anchor="middle">${i}</text>`;
+        svg += `<text x="${PAD - 10}" y="${sy(i) + 4}" font-size="11" fill="#6b7280" text-anchor="end">${i}</text>`;
+      }
+
+      // Plot border
+      svg += `<rect x="${PAD}" y="${PAD}" width="${W - 2 * PAD}" height="${H - 2 * PAD}" fill="none" stroke="#9ca3af" stroke-width="1.5"/>`;
+
+      // Axis titles
+      svg += `<text x="${W / 2}" y="${H - 8}" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle">Fitur X</text>`;
+      svg += `<text x="16" y="${H / 2}" font-size="11.5" font-weight="600" fill="#374151" text-anchor="middle" transform="rotate(-90 16 ${H / 2})">Fitur Y</text>`;
+
+      // Split line
+      if (axis === "x") {
+        const tx = sx(threshold);
+        svg += `<line x1="${tx}" y1="${PAD}" x2="${tx}" y2="${H - PAD}" stroke="#16a34a" stroke-width="3" stroke-dasharray="7,5"/>`;
+        svg += `<text x="${tx}" y="${PAD - 8}" font-size="11" font-weight="700" fill="#15803d" text-anchor="middle">X = ${threshold.toFixed(2)}</text>`;
+      } else {
+        const ty = sy(threshold);
+        svg += `<line x1="${PAD}" y1="${ty}" x2="${W - PAD}" y2="${ty}" stroke="#16a34a" stroke-width="3" stroke-dasharray="7,5"/>`;
+        svg += `<text x="${W - PAD - 4}" y="${ty - 6}" font-size="11" font-weight="700" fill="#15803d" text-anchor="end">Y = ${threshold.toFixed(2)}</text>`;
+      }
+
+      // Data points
+      points.forEach(function (p) {
+        const col = p.c === 0 ? "#ef4444" : "#3b82f6";
+        svg += `<circle cx="${sx(p.x)}" cy="${sy(p.y)}" r="7.5" fill="${col}" stroke="#ffffff" stroke-width="2"/>`;
+      });
+
+      dtSvg.innerHTML = svg;
+
+      // Update metric cards
+      const mLabel = criterion === "gini" ? "Gini" : "Entropy";
+      document.getElementById("parentTitle").textContent = mLabel + " Induk (Parent)";
+      document.getElementById("gainTitle").textContent = criterion === "gini" ? "Gini Gain" : "Information Gain";
+      document.getElementById("leftTitle").textContent = axis === "x" ? "Cabang Kiri (≤)" : "Cabang Bawah (≤)";
+      document.getElementById("rightTitle").textContent = axis === "x" ? "Cabang Kanan (>)" : "Cabang Atas (>)";
+
+      document.getElementById("parentVal").textContent = res.impP.toFixed(3);
+      document.getElementById("parentCounts").textContent = cP.r + "M, " + cP.b + "B";
+      document.getElementById("gainVal").textContent = "+" + res.gain.toFixed(3);
+      document.getElementById("weightedText").textContent = "Weighted: " + res.weighted.toFixed(3);
+      document.getElementById("leftVal").textContent = res.impL.toFixed(3);
+      document.getElementById("leftCounts").textContent = cL.r + "M, " + cL.b + "B";
+      document.getElementById("rightVal").textContent = res.impR.toFixed(3);
+      document.getElementById("rightCounts").textContent = cR.r + "M, " + cR.b + "B";
+
+      threshLabel.textContent = "Threshold " + axis.toUpperCase() + ":";
+      threshValue.textContent = threshold.toFixed(2);
+      renderTree(res);
+    }
+
+    // Click to add point
+    dtSvg.addEventListener("click", function (e) {
+      const rect = dtSvg.getBoundingClientRect();
+      const px = ((e.clientX - rect.left) / rect.width) * W;
+      const py = ((e.clientY - rect.top) / rect.height) * H;
+      const x = ((px - PAD) / (W - 2 * PAD)) * 10;
+      const y = ((H - PAD - py) / (H - 2 * PAD)) * 10;
+      if (x >= 0.1 && x <= 9.9 && y >= 0.1 && y <= 9.9) {
+        points.push({ x: x, y: y, c: addClass });
+        render();
+      }
+    });
+
+    // Buttons & Sliders
+    document.getElementById("critGini").onclick = function () {
+      criterion = "gini";
+      this.classList.add("active");
+      document.getElementById("critEntropy").classList.remove("active");
+      render();
+    };
+    document.getElementById("critEntropy").onclick = function () {
+      criterion = "entropy";
+      this.classList.add("active");
+      document.getElementById("critGini").classList.remove("active");
+      render();
+    };
+    document.getElementById("axisX").onclick = function () {
+      axis = "x";
+      this.classList.add("active");
+      document.getElementById("axisY").classList.remove("active");
+      render();
+    };
+    document.getElementById("axisY").onclick = function () {
+      axis = "y";
+      this.classList.add("active");
+      document.getElementById("axisX").classList.remove("active");
+      render();
+    };
+    document.getElementById("addRed").onclick = function () {
+      addClass = 0;
+      this.className = "seg-btn active-red";
+      document.getElementById("addBlue").className = "seg-btn";
+    };
+    document.getElementById("addBlue").onclick = function () {
+      addClass = 1;
+      this.className = "seg-btn active-blue";
+      document.getElementById("addRed").className = "seg-btn";
+    };
+
+    threshSlider.addEventListener("input", function (e) {
+      threshold = parseFloat(e.target.value);
+      render();
+    });
+
+    document.getElementById("bestSplitBtn").onclick = function () {
+      if (points.length < 2) return;
+      let bestGain = -1, bestAxis = "x", bestThr = 5.0;
+      ["x", "y"].forEach(function (ax) {
+        for (let t = 0.2; t <= 9.8; t += 0.1) {
+          const r = evaluateSplit(ax, t);
+          if (r.gain > bestGain) {
+            bestGain = r.gain;
+            bestAxis = ax;
+            bestThr = t;
+          }
+        }
+      });
+      axis = bestAxis;
+      threshold = parseFloat(bestThr.toFixed(2));
+      threshSlider.value = threshold;
+      document.getElementById("axisX").classList.toggle("active", axis === "x");
+      document.getElementById("axisY").classList.toggle("active", axis === "y");
+      render();
+    };
+
+    document.getElementById("presetBtn").onclick = function () {
+      presetIdx = (presetIdx + 1) % PRESETS.length;
+      const p = PRESETS[presetIdx];
+      if (p.random) {
+        points = [];
+        for (let i = 0; i < 18; i++) {
+          points.push({ x: 0.8 + Math.random() * 8.4, y: 0.8 + Math.random() * 8.4, c: i % 2 });
+        }
+      } else {
+        points = JSON.parse(JSON.stringify(p.points));
+      }
+      render();
+    };
+
+    document.getElementById("clearBtn").onclick = function () {
+      points = [];
+      render();
+    };
+
+    render();
+  </script>
+</body>
+</html>
