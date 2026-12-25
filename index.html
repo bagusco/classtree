@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Decision Tree: Gini Impurity &amp; Entropy — Bagusco</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #f4f6f8; color: #1f2937; padding: 1.5rem 1rem 3rem; }
+    .container { max-width: 1160px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 1.25rem; }
+    header h1 { font-size: 1.8rem; color: #111827; margin-bottom: 0.35rem; }
+    header p { color: #6b7280; font-size: 0.95rem; }
+
+    /* Tabs */
+    .tabs { display: flex; justify-content: center; gap: 0.5rem; margin-bottom: 1.25rem; }
+    .tab-btn {
+      padding: 0.6rem 1.25rem; border-radius: 10px; border: 1px solid #d1d5db;
+      background: #fff; color: #4b5563; font-size: 0.92rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .tab-btn:hover { background: #f9fafb; }
+    .tab-btn.active {
+      background: #2563eb; color: #fff; border-color: #2563eb;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* Layout & Cards */
+    .layout { display: grid; grid-template-columns: 1fr 370px; gap: 1.25rem; align-items: start; }
+    @media (max-width: 920px) { .layout { grid-template-columns: 1fr; } }
+
+    .card {
+      background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
+      padding: 1.25rem; box-shadow: 0 2px 6px rgba(0,0,0,0.02); margin-bottom: 1.25rem;
+    }
+    .card:last-child { margin-bottom: 0; }
+    .card h2 { font-size: 1.05rem; color: #111827; margin-bottom: 0.25rem; }
+    .sub { font-size: 0.82rem; color: #6b7280; margin-bottom: 0.85rem; line-height: 1.4; }
+
+    .canvas-wrap {
+      width: 100%; height: 420px; border: 1px solid #d1d5db;
+      border-radius: 10px; overflow: hidden; background: #fff; position: relative;
+    }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+    /* Controls */
+    .control-section { margin-bottom: 1rem; padding-bottom: 0.9rem; border-bottom: 1px solid #f3f4f6; }
+    .control-section:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+    .label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.45rem; }
+    label { font-size: 0.85rem; font-weight: 600; color: #374151; }
+    .badge {
+      background: #eff6ff; color: #1d4ed8; font-weight: 700; font-size: 0.82rem;
+      padding: 0.15rem 0.6rem; border-radius: 999px;
+    }
+
+    .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+    .seg-btn {
+      padding: 0.5rem 0.4rem; border-radius: 8px; border: 1.5px solid #e5e7eb;
+      background: #fff; font-size: 0.82rem; font-weight: 600; cursor: pointer; color: #374151;
+    }
+    .seg-btn.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+    .seg-btn.active-red { border-color: #ef4444; background: #fef2f2; color: #b91c1c; }
+    .seg-btn.active-blue { border-color: #3b82f6; background: #eff6ff; color: #1d4ed8; }
+
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 0.3rem; }
+    .dot.red { background: #ef4444; }
+    .dot.blue { background: #3b82f6; }
+
+    input[type="range"] { width: 100%; accent-color: #16a34a; cursor: pointer; }
+
+    button.primary {
+      width: 100%; padding: 0.6rem 0.85rem; border-radius: 8px; border: none;
+      background: #16a34a; color: #fff; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+    }
+    button.primary:hover { background: #15803d; }
+    button.secondary {
+      padding: 0.5rem 0.7rem; border-radius: 8px; border: 1px solid #d1d5db;
+      background: #fff; font-size: 0.82rem; font-weight: 500; cursor: pointer; color: #1f2937;
+    }
+    button.secondary:hover { background: #f3f4f6; }
+
+    /* Metrics Box */
+    .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 0.7rem; }
+    .metric-card {
+      background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 10px;
+      padding: 0.65rem 0.75rem; text-align: center;
+    }
+    .metric-card.highlight { background: #f0fdf4; border-color: #86efac; }
+    .metric-title { font-size: 0.74rem; color: #6b7280; margin-bottom: 0.2rem; font-weight: 600; }
+    .metric-val { font-size: 1.25rem; font-weight: 800; color: #111827; }
+    .metric-card.highlight .metric-val { color: #15803d; }
+    .metric-sub { font-size: 0.72rem; color: #6b7280; margin-top: 0.1rem; }
+
+    /* Mini Tree SVG */
+    svg.tree-svg { width: 100%; height: 195px; display: block; background: #fafafa; border: 1px solid #e5e7eb; border-radius: 10px; }
+
+    /* Theory Tab */
+    .theory-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+    @media (max-width: 760px) { .theory-grid { grid-template-columns: 1fr; } }
+    .theory-card {
+      background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 1.35rem;
+    }
+    .theory-card h3 { font-size: 1.05rem; color: #111827; margin-bottom: 0.6rem; }
+    .theory-card p, .theory-card li { font-size: 0.9rem; color: #4b5563; line-height: 1.6; }
+    .theory-card ol, .theory-card ul { padding-left: 1.25rem; margin-top: 0.4rem; }
+    .theory-card li { margin-bottom: 0.35rem; }
+    .formula-box {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+      padding: 0.7rem 0.9rem; margin: 0.6rem 0; font-family: ui-monospace, monospace;
+      font-size: 0.85rem; color: #0f172a;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Decision Tree: Gini Impurity &amp; Entropy</h1>
+      <p>Geser garis pembagi untuk memahami bagaimana pohon keputusan memilih threshold pemisah terbaik berdasarkan penurunan impurity</p>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="sim">Visualisasi Interaktif</button>
+      <button class="tab-btn" data-tab="theory">Konsep &amp; Rumus Teori</button>
+    </div>
+
+    <!-- TAB 1: SIMULASI -->
+    <div id="tab-sim" class="tab-content active">
+      <div class="layout">
+        <div>
+          <div class="card">
+            <h2>Bidang Data &amp; Garis Pembagi (Split)</h2>
+            <p class="sub">
+              💡 <strong>Geser garis hijau</strong> menggunakan slider di kanan atau langsung di grafik. 
+              Klik area kosong untuk menambah titik data baru sesuai warna yang dipilih.
+            </p>
+            <div class="canvas-wrap" id="canvasWrap">
+              <canvas id="dtCanvas" width="680" height="420"></canvas>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Struktur Node Hasil Split</h2>
+            <p class="sub">Ringkasan distribusi kelas Merah &amp; Biru sebelum dan sesudah pemisahan.</p>
+            <svg id="treeSvg" class="tree-svg" viewBox="0 0 680 195"></svg>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="control-section">
+            <div class="label-row"><label>Kriteria Pengukuran:</label></div>
+            <div class="btn-group">
+              <button class="seg-btn active" id="critGini">Gini Impurity</button>
+              <button class="seg-btn" id="critEntropy">Entropy / Gain</button>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <div class="label-row"><label>Arah Garis Pembagi:</label></div>
+            <div class="btn-group">
+              <button class="seg-btn active" id="axisX">Vertikal (Sumbu X)</button>
+              <button class="seg-btn" id="axisY">Horizontal (Sumbu Y)</button>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <div class="label-row">
+              <label for="threshSlider" id="threshLabel">Threshold X:</label>
+              <span class="badge" id="threshValue">5.00</span>
+            </div>
+            <input type="range" id="threshSlider" min="0.2" max="9.8" step="0.05" value="5.0" />
+            <div style="margin-top:0.65rem;">
+              <button class="primary" id="bestSplitBtn">★ Cari Split Terbaik Otomatis</button>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <div class="metric-grid">
+              <div class="metric-card">
+                <div class="metric-title" id="parentTitle">Gini Induk (Parent)</div>
+                <div class="metric-val" id="parentVal">0.000</div>
+                <div class="metric-sub" id="parentCounts">0M, 0B</div>
+              </div>
+              <div class="metric-card highlight">
+                <div class="metric-title" id="gainTitle">Gini Gain</div>
+                <div class="metric-val" id="gainVal">0.000</div>
+                <div class="metric-sub" id="weightedText">Weighted: 0.000</div>
+              </div>
+              <div class="metric-card">
+                <div class="metric-title" id="leftTitle">Cabang Kiri</div>
+                <div class="metric-val" id="leftVal">0.000</div>
+                <div class="metric-sub" id="leftCounts">0M, 0B</div>
+              </div>
+              <div class="metric-card">
+                <div class="metric-title" id="rightTitle">Cabang Kanan</div>
+                <div class="metric-val" id="rightVal">0.000</div>
+                <div class="metric-sub" id="rightCounts">0M, 0B</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <div class="label-row"><label>Mode Klik Tambah Titik:</label></div>
+            <div class="btn-group">
+              <button class="seg-btn active-red" id="addRed"><span class="dot red"></span>Merah</button>
+              <button class="seg-btn" id="addBlue"><span class="dot blue"></span>Biru</button>
+            </div>
+          </div>
+
+          <div class="control-section">
+            <div class="btn-group">
+              <button class="secondary" id="presetBtn">Ganti Dataset</button>
+              <button class="secondary" id="clearBtn">Kosongkan</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: TEORI -->
+    <div id="tab-theory" class="tab-content">
+      <div class="theory-grid">
+        <div class="theory-card">
+          <h3>Apa itu Gini Impurity?</h3>
+          <p>
+            <strong>Gini Impurity</strong> mengukur seberapa "campur aduk" kelas-kelas di dalam satu node. 
+            Nilainya berkisar antara <strong>0</strong> (murni, semua data satu kelas) hingga <strong>0.5</strong> (untuk 2 kelas dengan proporsi 50:50).
+          </p>
+          <div class="formula-box">
+            Gini = 1 − Σ (pᵢ)²<br/>
+            Untuk 2 kelas: 1 − (p_merah² + p_biru²)
+          </div>
+          <p>Semakin kecil nilai Gini, semakin murni kelompok tersebut.</p>
+        </div>
+
+        <div class="theory-card">
+          <h3>Apa itu Entropy &amp; Information Gain?</h3>
+          <p>
+            <strong>Entropy</strong> berasal dari teori informasi untuk mengukur tingkat ketidakpastian atau keacakan suatu node. 
+            Untuk 2 kelas, nilainya berkisar dari <strong>0</strong> (murni) hingga <strong>1</strong> (50:50).
+          </p>
+          <div class="formula-box">
+            Entropy = − Σ pᵢ · log₂(pᵢ)
+          </div>
+          <p>
+            <strong>Information
